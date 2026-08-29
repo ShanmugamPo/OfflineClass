@@ -1,0 +1,37 @@
+# docker-compose.prod.yml
+#
+# Production overlay for a host that already runs a shared Traefik reverse
+# proxy (see /docker/traefik on the VPS) handling TLS termination and
+# Let's Encrypt for all apps on the box. Traefik discovers containers via
+# Docker labels — no shared external network is required, it reaches
+# containers directly by their bridge-network IP.
+#
+# Usage on the VPS:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# Set TRAEFIK_DOMAIN in .env (e.g. tharunam.aishan.online).
+
+services:
+  frontend:
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.tharunam.rule=Host(`${TRAEFIK_DOMAIN}`)
+      - traefik.http.routers.tharunam.entrypoints=websecure
+      - traefik.http.routers.tharunam.tls.certresolver=letsencrypt
+      - traefik.http.services.tharunam.loadbalancer.server.port=80
+    # Traefik reaches the container directly; no need to publish this
+    # port to the host on a shared box. Kept commented for easy local
+    # debugging via SSH tunnel if ever needed:
+    # ports: []
+
+  backend:
+    labels:
+      # Not routed through Traefik by default (only the frontend's nginx,
+      # which already proxies /api internally, is public). Uncomment to
+      # also expose the API directly on its own subdomain if ever needed:
+      # - traefik.enable=true
+      # - traefik.http.routers.tharunam-api.rule=Host(`api.${TRAEFIK_DOMAIN}`)
+      # - traefik.http.routers.tharunam-api.entrypoints=websecure
+      # - traefik.http.routers.tharunam-api.tls.certresolver=letsencrypt
+      # - traefik.http.services.tharunam-api.loadbalancer.server.port=8000
+      - traefik.enable=false
