@@ -21,7 +21,10 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      # Bound to localhost only - backend/worker reach this via Docker's
+      # internal network by service name, not the published port. Never
+      # bind Postgres to 0.0.0.0 on a public host.
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
       interval: 5s
@@ -35,7 +38,8 @@ services:
     volumes:
       - redis_data:/data
     ports:
-      - "6379:6379"
+      # Bound to localhost only - see the Postgres note above.
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -62,7 +66,10 @@ services:
       redis:
         condition: service_healthy
     ports:
-      - "${BACKEND_PORT:-8000}:8000"
+      # Localhost-only: on a shared VPS, Traefik is the only intended public
+      # entry point (routed to the frontend, which proxies /api internally).
+      # This stays reachable from the host itself for local dev/debugging.
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     volumes:
       - media_data:/app/media
     healthcheck:
@@ -134,7 +141,10 @@ services:
     depends_on:
       - backend
     ports:
-      - "${FRONTEND_PORT:-3000}:80"
+      # Localhost-only for the same reason as backend, above. Traefik
+      # reaches this container directly via its Docker bridge IP, not
+      # through this published port.
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:80"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:80/"]
       interval: 30s
