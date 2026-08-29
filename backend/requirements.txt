@@ -1,0 +1,43 @@
+# Web framework
+fastapi>=0.109.0
+uvicorn[standard]>=0.27.0
+
+# Database
+sqlalchemy>=2.0.0
+alembic>=1.13.0
+psycopg2-binary>=2.9.9
+
+# Validation / settings
+pydantic[email]>=2.5.0
+pydantic-settings>=2.1.0
+
+# Auth
+python-jose[cryptography]>=3.3.0
+passlib[bcrypt]>=1.7.4
+# passlib 1.7.4 (latest release) probes bcrypt's C extension by hashing an
+# oversized dummy password; bcrypt>=4.1 removed the legacy 72-byte silent
+# truncation and raises ValueError instead, which breaks password
+# hashing/verification entirely. Pin bcrypt below that until passlib cuts a
+# compatible release.
+bcrypt<4.1.0
+python-multipart>=0.0.6
+
+# Async jobs (video/transcription/render pipeline)
+celery>=5.3.6
+redis>=5.0.1
+
+# Object storage (S3-compatible)
+boto3>=1.34.0
+
+# Video ingestion / transcription
+yt-dlp>=2024.3.10
+faster-whisper>=1.0.0
+
+# HTTP client (Google OAuth, Dodo Payments, Whisper/LLM APIs)
+httpx>=0.26.0
+
+# Testing / linting
+pytest>=8.0.0
+pytest-cov>=4.1.0
+pytest-asyncio>=0.23.5
+ruff>=0.2.0

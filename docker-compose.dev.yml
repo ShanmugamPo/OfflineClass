@@ -1,0 +1,48 @@
+# docker-compose.dev.yml
+#
+# Development overrides: hot-reload for the backend (uvicorn --reload) and
+# frontend (vite dev server), with source mounted as bind volumes so code
+# edits on the host are picked up immediately inside the containers.
+#
+# Usage:
+#   docker-compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+#
+# Note: the frontend service's port 3000->80 mapping from docker-compose.yml
+# still applies here but is inert in dev (the `build` stage has no nginx) —
+# use http://localhost:5173 (the vite dev server) instead.
+
+services:
+  backend:
+    build:
+      target: runtime
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    environment:
+      DEBUG: "true"
+    volumes:
+      - ./backend/app:/app/app
+      - ./backend/alembic:/app/alembic
+      - media_data:/app/media
+
+  worker:
+    build:
+      target: runtime
+    command: ["celery", "-A", "app.workers.celery_app", "worker", "--loglevel=debug", "--concurrency=1"]
+    volumes:
+      - ./backend/app:/app/app
+      - media_data:/app/media
+
+  frontend:
+    build:
+      context: ./frontend
+      target: build
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "5173"]
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+    environment:
+      VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
+
+volumes:
+  frontend_node_modules:

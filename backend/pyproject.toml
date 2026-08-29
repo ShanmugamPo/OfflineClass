@@ -1,0 +1,25 @@
+[tool.ruff]
+line-length = 115
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "RUF", "TRY", "ISC", "PIE"]
+ignore = [
+    "TRY003", # custom exceptions in this codebase intentionally carry the message
+    "TRY004", # ValueError is used deliberately for defensive payload-shape validation
+]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI's dependency-injection pattern relies on calling Depends()/Query()/etc.
+# in argument defaults; these are not mutable-default bugs.
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.Query",
+    "fastapi.Path",
+    "fastapi.Body",
+    "fastapi.Header",
+    "fastapi.Cookie",
+    "fastapi.Form",
+    "fastapi.File",
+    "fastapi.Security",
+]

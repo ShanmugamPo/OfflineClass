@@ -1,0 +1,7 @@
+Place MVP B-roll video files here (.mp4/.mov/.mkv/.webm).
+
+Files in this directory are picked up automatically, in filename-sorted
+order, by app.services.render_service.list_broll_assets() and cycled
+through as picture-in-picture cutaways during a render. See render_service.py
+for details; richer, content-aware B-roll selection is a post-MVP
+enhancement.

@@ -1,0 +1,148 @@
+# docker-compose.yml
+#
+# Production-shaped stack for Tharunam. S3-compatible object storage and
+# Dodo Payments are external services (configured via .env) and are not
+# containerized here.
+#
+# Usage:
+#   cp .env.example .env   # then fill in real secrets
+#   docker-compose up -d --build
+#   docker-compose exec backend alembic upgrade head
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: tharunam-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-tharunam}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: tharunam-redis
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      target: backend
+    container_name: tharunam-backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # Always the in-network Postgres/Redis services - never the host-side
+      # DATABASE_URL/REDIS_URL from .env, which are for running the backend
+      # outside Docker. Deriving from POSTGRES_* keeps credentials in one place.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-tharunam}
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - media_data:/app/media
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # Celery worker: video download, transcription (Whisper), highlight
+  # scoring (LLM) and ffmpeg rendering (cut/reframe/caption/B-roll).
+  # This is the most resource-hungry service in the stack:
+  #   - CPU: ffmpeg transcode/reframe is CPU-bound. Give it real dedicated
+  #     cores in production, not whatever is left over from the API/DB.
+  #   - Memory: Whisper transcription buffers + ffmpeg working memory can
+  #     spike well above idle; 2-4GB per worker is a sane floor.
+  #   - Concurrency: keep Celery `--concurrency` low (set in the worker
+  #     stage of backend/Dockerfile) — roughly one concurrent ffmpeg job
+  #     per CPU core. Prefer `docker-compose up -d --scale worker=N` to
+  #     add throughput over raising concurrency on a single container.
+  #   - IO: downloads/renders are disk-heavy; back /app/media with fast
+  #     local disk, not a network volume, in production.
+  # NOTE: `deploy.resources` limits are honored by `docker compose up`
+  # (Compose v2+) outside of Swarm mode. On older docker-compose (v1)
+  # these are ignored — use `mem_limit`/`cpus` instead if you're on v1.
+  worker:
+    build:
+      context: ./backend
+      target: worker
+    container_name: tharunam-worker
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # Always the in-network Postgres/Redis services - never the host-side
+      # DATABASE_URL/REDIS_URL from .env, which are for running the backend
+      # outside Docker. Deriving from POSTGRES_* keeps credentials in one place.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-tharunam}
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - media_data:/app/media
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 4G
+        reservations:
+          cpus: "1.0"
+          memory: 2G
+
+  frontend:
+    build:
+      context: ./frontend
+      target: production
+      args:
+        # Leave unset (default) to use the relative "/api/v1" path, which
+        # goes through nginx's own reverse proxy to the backend container
+        # (see frontend/nginx.conf) — this is correct for a single-host/VPS
+        # deployment. Only set VITE_API_URL if the frontend is served from a
+        # different origin than the backend.
+        VITE_API_URL: ${VITE_API_URL:-}
+    container_name: tharunam-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:80/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  postgres_data:
+  redis_data:
+  media_data:
