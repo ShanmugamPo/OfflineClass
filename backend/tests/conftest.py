@@ -13,17 +13,17 @@ os.environ.setdefault("SECRET_KEY", "test-secret-key-for-pytest-only")
 os.environ.setdefault("ENVIRONMENT", "test")
 os.environ.setdefault("DODO_WEBHOOK_SECRET", "test-dodo-webhook-secret")
 
-import pytest  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
-from sqlalchemy import create_engine  # noqa: E402
-from sqlalchemy.orm import sessionmaker  # noqa: E402
-from sqlalchemy.pool import StaticPool  # noqa: E402
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
-from app.auth.jwt import create_access_token, hash_password  # noqa: E402
-from app.database import get_db  # noqa: E402
-from app.main import app  # noqa: E402
-from app.models import User  # noqa: E402
-from app.models.base import Base  # noqa: E402
+from app.auth.jwt import create_access_token, hash_password
+from app.database import get_db
+from app.main import app
+from app.models import User
+from app.models.base import Base
 
 
 @pytest.fixture()

@@ -46,6 +46,53 @@ services:
       timeout: 5s
       retries: 5
 
+  # Self-hosted S3-compatible object storage. S3_PUBLIC_ENDPOINT_URL (set in
+  # .env) must point at a URL reachable from a browser - see storage_service.py
+  # for why upload/download traffic and presigned-URL generation use
+  # different endpoints.
+  minio:
+    image: minio/minio:latest
+    container_name: tharunam-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    volumes:
+      - minio_data:/data
+    ports:
+      # API port, and the admin console - both localhost-only. On the VPS,
+      # the API port is also reachable publicly via Traefik (see
+      # docker-compose.prod.yml) for presigned URLs to work in a browser.
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # One-off: creates the app's bucket on first startup, then exits.
+  # `docker compose up` re-runs it harmlessly on every start (mc mb
+  # --ignore-existing is idempotent).
+  minio-init:
+    image: minio/mc:latest
+    container_name: tharunam-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      S3_BUCKET_NAME: ${S3_BUCKET_NAME:-tharunam-media}
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\" &&
+      mc mb --ignore-existing local/$$S3_BUCKET_NAME &&
+      echo 'bucket ready'
+      "
+    restart: "no"
+
   backend:
     build:
       context: ./backend
@@ -60,10 +107,18 @@ services:
       # outside Docker. Deriving from POSTGRES_* keeps credentials in one place.
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-tharunam}
       REDIS_URL: redis://redis:6379/0
+      # Internal MinIO endpoint for actual upload/download traffic.
+      # S3_PUBLIC_ENDPOINT_URL (presigned URLs) comes from .env instead,
+      # since it must be a browser-reachable URL that differs per environment.
+      S3_ENDPOINT_URL: http://minio:9000
+      S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+      S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
     depends_on:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      minio:
         condition: service_healthy
     ports:
       # Localhost-only: on a shared VPS, Traefik is the only intended public
@@ -109,10 +164,15 @@ services:
       # outside Docker. Deriving from POSTGRES_* keeps credentials in one place.
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-tharunam}
       REDIS_URL: redis://redis:6379/0
+      S3_ENDPOINT_URL: http://minio:9000
+      S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+      S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
     depends_on:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      minio:
         condition: service_healthy
     volumes:
       - media_data:/app/media
@@ -156,3 +216,4 @@ volumes:
   postgres_data:
   redis_data:
   media_data:
+  minio_data:

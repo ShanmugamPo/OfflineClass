@@ -20,6 +20,7 @@ from app.exceptions import AppException
 logger = logging.getLogger(__name__)
 
 _client: Any = None
+_public_client: Any = None
 
 
 class StorageError(AppException):
@@ -29,23 +30,47 @@ class StorageError(AppException):
         super().__init__(message, "STORAGE_ERROR", 502)
 
 
+def _build_client(endpoint_url: str) -> Any:
+    kwargs: dict[str, Any] = {
+        "config": BotoConfig(
+            signature_version="s3v4",
+            s3={"addressing_style": "path" if settings.S3_USE_PATH_STYLE else "auto"},
+        ),
+    }
+    if endpoint_url:
+        kwargs["endpoint_url"] = endpoint_url
+    if settings.S3_ACCESS_KEY_ID:
+        kwargs["aws_access_key_id"] = settings.S3_ACCESS_KEY_ID
+    if settings.S3_SECRET_ACCESS_KEY:
+        kwargs["aws_secret_access_key"] = settings.S3_SECRET_ACCESS_KEY
+
+    return boto3.client("s3", **kwargs)
+
+
 def get_client() -> Any:
-    """Return a lazily-initialized, module-cached boto3 S3 client."""
+    """Return a lazily-initialized, module-cached boto3 S3 client for actual
+    upload/download traffic (internal endpoint, e.g. http://minio:9000)."""
 
     global _client
     if _client is None:
-        kwargs: dict[str, Any] = {
-            "config": BotoConfig(signature_version="s3v4"),
-        }
-        if settings.S3_ENDPOINT_URL:
-            kwargs["endpoint_url"] = settings.S3_ENDPOINT_URL
-        if settings.S3_ACCESS_KEY_ID:
-            kwargs["aws_access_key_id"] = settings.S3_ACCESS_KEY_ID
-        if settings.S3_SECRET_ACCESS_KEY:
-            kwargs["aws_secret_access_key"] = settings.S3_SECRET_ACCESS_KEY
-
-        _client = boto3.client("s3", **kwargs)
+        _client = _build_client(settings.S3_ENDPOINT_URL)
     return _client
+
+
+def get_public_client() -> Any:
+    """Return a boto3 S3 client configured for the publicly-reachable
+    endpoint, used only to sign presigned URLs handed to a browser.
+
+    Falls back to the same endpoint as get_client() when
+    S3_PUBLIC_ENDPOINT_URL is unset (correct for a real S3/R2 provider
+    where one endpoint is reachable from everywhere).
+    """
+
+    global _public_client
+    if _public_client is None:
+        endpoint = settings.S3_PUBLIC_ENDPOINT_URL or settings.S3_ENDPOINT_URL
+        _public_client = _build_client(endpoint)
+    return _public_client
 
 
 def upload_file(local_path: str, key: str, bucket: str | None = None) -> str:
@@ -75,7 +100,7 @@ def generate_presigned_url(
     """Generate a presigned GET URL for an object. Raises StorageError on failure."""
 
     target_bucket = bucket or settings.S3_BUCKET_NAME
-    client = get_client()
+    client = get_public_client()
 
     try:
         url: str = client.generate_presigned_url(

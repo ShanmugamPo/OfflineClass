@@ -10,6 +10,12 @@
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 #
 # Set TRAEFIK_DOMAIN in .env (e.g. tharunam.aishan.online).
+#
+# Also requires a DNS A record for TRAEFIK_STORAGE_DOMAIN (e.g.
+# storage.tharunam.aishan.online) pointing at this VPS, and
+# S3_PUBLIC_ENDPOINT_URL=https://<that domain> set in .env - presigned
+# download URLs are signed for that host, so it must actually resolve and
+# be routed here for downloads to work from a browser.
 
 services:
   frontend:
@@ -35,3 +41,15 @@ services:
       # - traefik.http.routers.tharunam-api.tls.certresolver=letsencrypt
       # - traefik.http.services.tharunam-api.loadbalancer.server.port=8000
       - traefik.enable=false
+
+  minio:
+    labels:
+      # Publicly routes MinIO's S3 API port so presigned download URLs
+      # (signed for this host) actually work from a browser. The admin
+      # console (9001) is intentionally NOT routed here - keep it
+      # SSH-tunnel-only (see docker-compose.yml's 127.0.0.1:9001 mapping).
+      - traefik.enable=true
+      - traefik.http.routers.tharunam-storage.rule=Host(`${TRAEFIK_STORAGE_DOMAIN}`)
+      - traefik.http.routers.tharunam-storage.entrypoints=websecure
+      - traefik.http.routers.tharunam-storage.tls.certresolver=letsencrypt
+      - traefik.http.services.tharunam-storage.loadbalancer.server.port=9000

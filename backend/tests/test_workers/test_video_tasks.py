@@ -8,8 +8,8 @@ from unittest.mock import patch
 
 from app.exceptions import ValidationError
 from app.models import Transcript, User, VideoJob, VideoJobStatus
-from app.services.youtube_service import VideoMetadata
 from app.services.transcription_service import TranscriptionResult
+from app.services.youtube_service import VideoMetadata
 from app.workers.video_tasks import process_video_job, transcribe_video_job
 
 pytestmark = None
