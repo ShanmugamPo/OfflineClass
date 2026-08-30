@@ -3,6 +3,7 @@ import { FormControl, FormErrorMessage, Input, Stack } from '@chakra-ui/react';
 import { motion } from 'framer-motion';
 import { GradientButton } from '../ui/GradientButton';
 import { videoService } from '../../services/videoService';
+import { extractApiErrorMessage } from '../../services/api';
 import type { VideoJob } from '../../types';
 
 const MotionInput = motion(Input);
@@ -46,8 +47,8 @@ export function YouTubeUrlForm({ onSuccess }: YouTubeUrlFormProps): JSX.Element 
     try {
       const job = await videoService.submitVideo(trimmedUrl);
       onSuccess(job);
-    } catch {
-      setError('Failed to submit video. Please try again.');
+    } catch (err) {
+      setError(extractApiErrorMessage(err, 'Failed to submit video. Please try again.'));
     } finally {
       setIsSubmitting(false);
     }

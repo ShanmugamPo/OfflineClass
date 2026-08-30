@@ -115,4 +115,34 @@ api.interceptors.response.use(
   }
 );
 
+interface ApiErrorBody {
+  error?: { code: string; message: string };
+  detail?: string | Array<{ msg: string }>;
+}
+
+/**
+ * Extracts a user-facing message from an API error response, matching the
+ * backend's two error shapes: `{ error: { code, message } }` from
+ * app.exceptions' AppException handler, and FastAPI's own
+ * `{ detail: ... }` for request-validation failures. Falls back to
+ * `fallback` when neither shape is present (network error, unexpected
+ * response, etc).
+ */
+export function extractApiErrorMessage(error: unknown, fallback: string): string {
+  if (!axios.isAxiosError(error)) {
+    return fallback;
+  }
+  const body = error.response?.data as ApiErrorBody | undefined;
+  if (body?.error?.message) {
+    return body.error.message;
+  }
+  if (typeof body?.detail === 'string') {
+    return body.detail;
+  }
+  if (Array.isArray(body?.detail) && body.detail.length > 0) {
+    return body.detail.map((item) => item.msg).join(', ');
+  }
+  return fallback;
+}
+
 export default api;
