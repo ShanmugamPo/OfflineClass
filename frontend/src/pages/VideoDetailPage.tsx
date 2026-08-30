@@ -13,6 +13,7 @@ import {
   Box,
 } from '@chakra-ui/react';
 import { Link as RouterLink, useParams } from 'react-router-dom';
+import axios from 'axios';
 import { PageWrapper } from '../components/layout/PageWrapper';
 import { GlassCard } from '../components/ui/GlassCard';
 import { GradientButton } from '../components/ui/GradientButton';
@@ -22,6 +23,11 @@ import { videoService } from '../services/videoService';
 import type { Transcript, VideoJob } from '../types';
 
 const POLL_INTERVAL_MS = 5000;
+// Transcription is a separate async task that only starts after the video
+// finishes downloading, so the transcript may not exist yet the moment
+// status flips to "downloaded" - poll for it instead of failing once.
+const TRANSCRIPT_POLL_INTERVAL_MS = 4000;
+const TRANSCRIPT_MAX_ATTEMPTS = 45; // 45 * 4s = 3 minutes
 
 function isInProgress(job: VideoJob): boolean {
   return job.status !== 'downloaded' && job.status !== 'failed';
@@ -46,6 +52,7 @@ export function VideoDetailPage(): JSX.Element {
   const [search, setSearch] = useState('');
 
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const transcriptIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const fetchJob = useCallback(async (): Promise<void> => {
     if (Number.isNaN(videoId)) {
@@ -90,19 +97,54 @@ export function VideoDetailPage(): JSX.Element {
     if (job?.status !== 'downloaded' || Number.isNaN(videoId)) {
       return;
     }
+
+    let isMounted = true;
+    let attempts = 0;
     setTranscriptLoading(true);
-    videoService
-      .getTranscript(videoId)
-      .then((data) => {
-        setTranscript(data);
-        setTranscriptError(null);
-      })
-      .catch(() => {
-        setTranscriptError('Failed to load transcript.');
-      })
-      .finally(() => {
-        setTranscriptLoading(false);
-      });
+    setTranscriptError(null);
+
+    const stopPolling = (): void => {
+      if (transcriptIntervalRef.current !== null) {
+        clearInterval(transcriptIntervalRef.current);
+        transcriptIntervalRef.current = null;
+      }
+    };
+
+    const attemptFetch = (): void => {
+      attempts += 1;
+      videoService
+        .getTranscript(videoId)
+        .then((data) => {
+          if (!isMounted) return;
+          setTranscript(data);
+          setTranscriptError(null);
+          setTranscriptLoading(false);
+          stopPolling();
+        })
+        .catch((err) => {
+          if (!isMounted) return;
+          const isNotReadyYet = axios.isAxiosError(err) && err.response?.status === 404;
+          if (isNotReadyYet && attempts < TRANSCRIPT_MAX_ATTEMPTS) {
+            // Transcription hasn't finished yet - keep polling.
+            return;
+          }
+          setTranscriptError(
+            isNotReadyYet
+              ? 'Transcription is taking longer than expected. Try refreshing shortly.'
+              : 'Failed to load transcript.'
+          );
+          setTranscriptLoading(false);
+          stopPolling();
+        });
+    };
+
+    attemptFetch();
+    transcriptIntervalRef.current = setInterval(attemptFetch, TRANSCRIPT_POLL_INTERVAL_MS);
+
+    return () => {
+      isMounted = false;
+      stopPolling();
+    };
   }, [job?.status, videoId]);
 
   const filteredSegments =
@@ -150,7 +192,7 @@ export function VideoDetailPage(): JSX.Element {
                     Transcript will appear once the video finishes processing.
                   </Text>
                 ) : transcriptLoading ? (
-                  <Text color="gray.400">Loading transcript...</Text>
+                  <Text color="gray.400">Transcript is being generated...</Text>
                 ) : transcriptError !== null ? (
                   <Text color="red.400">{transcriptError}</Text>
                 ) : (
