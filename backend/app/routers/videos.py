@@ -55,7 +55,7 @@ def _segments_to_srt(segments: list[dict]) -> str:
     return "\n".join(lines)
 
 
-@router.post("/", response_model=VideoJobResponse, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=VideoJobResponse, status_code=status.HTTP_201_CREATED)
 async def create_video_job(
     payload: VideoJobCreate,
     db: Session = Depends(get_db),
@@ -83,7 +83,7 @@ async def create_video_job(
     return job
 
 
-@router.get("/", response_model=list[VideoJobResponse])
+@router.get("", response_model=list[VideoJobResponse])
 async def list_video_jobs(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),

@@ -82,7 +82,11 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD curl -f http://localhost:8000/health || exit 1
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# --proxy-headers/--forwarded-allow-ips: trust X-Forwarded-Proto/-For from
+# the nginx frontend container (which itself forwards Traefik's original
+# public scheme - see frontend/nginx.conf) so FastAPI/Starlette generate
+# correct https:// URLs (e.g. trailing-slash redirects) instead of http://.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips=*"]
 
 # ---------------------------------------------------------------------------
 # Stage 4: worker — Celery worker (video download / transcription / render).
